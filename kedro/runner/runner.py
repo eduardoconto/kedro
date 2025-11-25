@@ -136,6 +136,7 @@ class AbstractRunner(ABC):
             
             # EC: Save feedback result to the catalog
             if pipeline.feedback:
+                self._logger.info(f"Pipeline execution {num_exec} completed successfully.")
                 for f in pipeline.feedback:
                     catalog.save(f, catalog.load(pipeline.feedback[f]))
                 if "_stop" in run_output:
@@ -249,18 +250,22 @@ class AbstractRunner(ABC):
         node: Node, catalog: CatalogProtocol, load_counts: dict, pipeline: Pipeline
     ) -> None:
         """Decrement dataset load counts and release any datasets we've finished with"""
+        def _is_feedback_dataset(pipeline: Pipeline, dataset: list[str]):
+            return pipeline.feedback and dataset in pipeline.feedback.values()
+        
         for dataset in node.inputs:
-            if pipeline.feedback and dataset in pipeline.feedback.values():
+            if _is_feedback_dataset(pipeline, dataset):
+                # preserve the feedback values for reuse in next cycle
                 continue
             load_counts[dataset] -= 1
             if load_counts[dataset] < 1 and dataset not in pipeline.inputs():
                 catalog.release(dataset)
         for dataset in node.outputs:
-            if pipeline.feedback and dataset in pipeline.feedback.values():
+            if _is_feedback_dataset(pipeline, dataset):
+                # preserve the feedback values for reuse in next cycle
                 continue
             if load_counts[dataset] < 1 and dataset not in pipeline.outputs():
                 catalog.release(dataset)
-
 
 def _find_nodes_to_resume_from(
     pipeline: Pipeline, unfinished_nodes: Collection[Node], catalog: CatalogProtocol
