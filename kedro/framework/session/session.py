@@ -117,7 +117,6 @@ class KedroSession:
         self.save_on_close = save_on_close
         self._package_name = package_name
         self._store = self._init_store()
-        self._run_called = False
 
         hook_manager = _create_hook_manager()
         _register_hooks(hook_manager, settings.HOOKS)
@@ -127,6 +126,8 @@ class KedroSession:
         self._conf_source = conf_source or str(
             self._project_path / settings.CONF_SOURCE
         )
+        self._catalog = None
+
 
     @classmethod
     def create(
@@ -189,7 +190,9 @@ class KedroSession:
 
         session_data.update(**_describe_git(session._project_path))
         session._store.update(session_data)
-
+        
+        context = session.load_context()
+        session._catalog = context._get_catalog()
         return session
 
     def _init_store(self) -> BaseSessionStore:
@@ -328,13 +331,6 @@ class KedroSession:
         # Report project name
         self._logger.info("Kedro project %s", self._project_path.name)
 
-        if self._run_called:
-            raise KedroSessionError(
-                "A run has already been completed as part of the"
-                " active KedroSession. KedroSession has a 1-1 mapping with"
-                " runs, and thus only one run should be executed per session."
-            )
-
         session_id = self.store["session_id"]
         save_version = session_id
         extra_params = self.store.get("extra_params") or {}
@@ -379,11 +375,6 @@ class KedroSession:
             "runner": getattr(runner, "__name__", str(runner)),
         }
 
-        catalog = context._get_catalog(
-            save_version=save_version,
-            load_versions=load_versions,
-        )
-
         # Run the runner
         hook_manager = self._hook_manager
         runner = runner or SequentialRunner()
@@ -393,19 +384,18 @@ class KedroSession:
                 "Have you forgotten the `()` at the end of the statement?"
             )
         hook_manager.hook.before_pipeline_run(
-            run_params=record_data, pipeline=filtered_pipeline, catalog=catalog
+            run_params=record_data, pipeline=filtered_pipeline, catalog=self._catalog
         )
         try:
             run_result = runner.run(
-                filtered_pipeline, catalog, hook_manager, session_id
+                filtered_pipeline, self._catalog, hook_manager, session_id
             )
-            self._run_called = True
         except Exception as error:
             hook_manager.hook.on_pipeline_error(
                 error=error,
                 run_params=record_data,
                 pipeline=filtered_pipeline,
-                catalog=catalog,
+                catalog=self._catalog,
             )
             raise
 
@@ -413,6 +403,6 @@ class KedroSession:
             run_params=record_data,
             run_result=run_result,
             pipeline=filtered_pipeline,
-            catalog=catalog,
+            catalog=self._catalog,
         )
         return run_result

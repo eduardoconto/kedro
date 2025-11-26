@@ -1,6 +1,10 @@
 install:
 	uv pip install --system -e .
 
+install_dev:
+	# compat to find pkg easily in vscode/pylance
+	pip install -e . --config-settings editable_mode=compat
+
 clean:
 	rm -rf build dist docs/build kedro/html pip-wheel-metadata .mypy_cache .pytest_cache features/steps/test_plugin/test_plugin.egg-info
 	find . -regex ".*/__pycache__" -exec rm -rf {} +
